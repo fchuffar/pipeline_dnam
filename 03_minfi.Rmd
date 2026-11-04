@@ -26,7 +26,7 @@ if (!exists("COUNT")) {COUNT = FALSE}
 ```
 
 
-# Read `bismark` outputs with `bsseq`
+# Read `idat` files with `minfi`
 
 
 
