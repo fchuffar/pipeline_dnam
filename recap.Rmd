@@ -1,0 +1,513 @@
+---
+title: "Compare `combp` DMRs across models and datasets"
+author: "Florent Chuffart"
+date: "`r Sys.Date()`"
+output:
+  rmarkdown::html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+---
+
+```{r header, child="header.Rmd"}
+```
+
+```{r params}
+if (!exists("base_dir")) {base_dir = "~/projects/templeton/results"}
+if (!exists("datasets")) {datasets = c("mcc_sa", "chip_sa")}
+if (!exists("pattern")) {pattern = "^dmrcombp.*\\.regions-t\\.bed$"}
+if (!exists("EXPORT_XLSX")) {EXPORT_XLSX = FALSE}
+```
+
+- `base_dir` = "`r base_dir`" is the folder containing one sub-folder of results per dataset.
+- `datasets` = `r paste(datasets, collapse = ", ")`.
+- `EXPORT_XLSX` = `r EXPORT_XLSX` controls whether the per-model result tables are merged in a single Excel workbook (`FALSE` by default).
+
+
+# Load `combp` DMRs
+
+One `.regions-t.bed` file per model and per dataset. The model name is extracted from the file name (the part after `~`) and prefixed by the dataset name.
+
+```{r load_dmrs, results="verbatim"}
+files = unlist(lapply(datasets, function(ds) {
+  list.files(file.path(base_dir, ds), pattern = pattern, full.names = TRUE)
+}))
+
+models = basename(files)
+models = sub("^.*~", "", models)
+models = sub("\\.regions-t\\.bed$", "", models)
+models = paste0(basename(dirname(files)), "_", models)
+
+dmrs = lapply(files, function(f) {
+  print(f)
+  read.table(f, header = FALSE, sep = "\t")
+})
+names(dmrs) = models
+
+# Dataset of each model
+dataset_of = setNames(basename(dirname(files)), models)
+
+
+
+# Sort models by dataset, then by formula, then by numeric threshold
+ds = dataset_of[models]
+
+# Model name without the dataset prefix
+model_only = unname(mapply(function(m, d) sub(paste0("^", d, "_"), "", m), models, ds))
+
+# Threshold = trailing "_<number>", plain (0.05) or scientific (1e-5, 1e-10)
+thr_regex = "_([0-9.]+([eE][-+]?[0-9]+)?)$"
+has_thr = grepl(thr_regex, model_only)
+threshold = rep(NA_real_, length(model_only))
+threshold[has_thr] = as.numeric(sub(paste0("^.*", thr_regex), "\\1", model_only[has_thr]))
+
+# Formula = model name without the threshold
+formula_only = sub(thr_regex, "", model_only)
+
+# Ascending threshold (1e-20 first); use -threshold for the strictest last
+ord = order(factor(ds, levels = datasets), formula_only, threshold, na.last = TRUE)
+models = models[ord]
+dmrs = dmrs[models]
+
+# Check the result
+print(data.frame(dataset = ds[ord], formula = formula_only[ord], threshold = threshold[ord], row.names = NULL))
+```
+
+
+# Number of DMRs per model
+
+```{r recap, results="verbatim"}
+recap = data.frame(
+  model   = models,
+  dataset = dataset_of[models],
+  nb_DMR  = sapply(dmrs, nrow),
+  row.names = NULL
+)
+print(recap, row.names = FALSE)
+write.csv(recap, "dmr_recap.csv", row.names = FALSE)
+```
+
+```{r recap_barplot, fig.width=12, fig.height=8}
+library(ggplot2)
+
+# Barplot: keep the same order as models (first model on top)
+p = ggplot(recap, aes(x = factor(model, levels = rev(models)), y = nb_DMR, fill = dataset)) +
+  geom_col() +
+  geom_text(aes(label = nb_DMR), hjust = -0.2, size = 3) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(x = NULL, y = "Number of DMRs", fill = "Dataset") +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    legend.position = "top"
+  )
+print(p)
+ggsave("dmr_counts_barplot.pdf", p, width = 12, height = 8)
+```
+
+
+# Overlap between models
+
+## Pairwise comparison
+
+A region of A is *common* if it overlaps at least one region of B (same chromosome, overlapping intervals).
+
+```{r overlap_function}
+# Count regions in A overlapping at least one region in B
+count_overlap = function(a, b) {
+  sum(sapply(seq_len(nrow(a)), function(i) {
+    any(b[[1]] == a[i, 1] &
+        b[[2]] < a[i, 3] &
+        b[[3]] > a[i, 2])
+  }))
+}
+```
+
+```{r pairwise, results="verbatim"}
+pairs = combn(models, 2, simplify = FALSE)
+
+comparisons = do.call(rbind, lapply(pairs, function(p) {
+  a = dmrs[[p[1]]]
+  b = dmrs[[p[2]]]
+
+  n_common_a = count_overlap(a, b)
+  n_common_b = count_overlap(b, a)
+
+  data.frame(
+    model_A  = p[1],
+    model_B  = p[2],
+    n_A      = nrow(a),
+    n_B      = nrow(b),
+    common_A = n_common_a,
+    common_B = n_common_b,
+    unique_A = nrow(a) - n_common_a,
+    unique_B = nrow(b) - n_common_b
+  )
+}))
+
+print(comparisons, row.names = FALSE)
+write.csv(comparisons, "dmr_pairwise.csv", row.names = FALSE)
+```
+
+## Heatmap of the percentage of overlapping DMRs
+
+Each cell gives the percentage of DMRs of the model in row (A) overlapping at least one DMR of the model in column (B). The matrix is therefore not symmetric.
+
+```{r overlap_matrix, fig.height=9}
+n = length(models)
+overlap_mat = matrix(
+  NA_real_,
+  nrow = n,
+  ncol = n,
+  dimnames = list(models, models)
+)
+
+for (i in seq_along(models)) {
+  for (j in seq_along(models)) {
+    a = dmrs[[i]]
+    b = dmrs[[j]]
+    if (nrow(a) > 0) {
+      overlap_mat[i, j] = 100 * count_overlap(a, b) / nrow(a)
+    }
+  }
+}
+
+# Metadata of each model (models are already sorted at this point)
+thr_label = ifelse(has_thr, sub(paste0("^.*", thr_regex), "\\1", model_only), "")
+meta = data.frame(
+  model   = models,
+  dataset = factor(ds[ord], levels = datasets),
+  formula = formula_only[ord],
+  thr     = thr_label[ord],
+  row.names = NULL
+)
+# Spaces around "+" allow label wrapping in the strips
+formula_levels = gsub("\\+", " + ", sort(unique(meta$formula)))
+meta$formula = factor(gsub("\\+", " + ", meta$formula), levels = formula_levels)
+
+# Short axis labels: threshold only
+axis_labels = setNames(meta$thr, meta$model)
+
+# Long format for ggplot
+heatmap_df = as.data.frame(as.table(overlap_mat))
+colnames(heatmap_df) = c("model_A", "model_B", "overlap")
+for (s in c("A", "B")) {
+  m = match(as.character(heatmap_df[[paste0("model_", s)]]), meta$model)
+  heatmap_df[[paste0("dataset_", s)]] = meta$dataset[m]
+  heatmap_df[[paste0("formula_", s)]] = meta$formula[m]
+}
+```
+
+```{r overlap_heatmap, fig.width=16, fig.height=16}
+# White = exactly 0, then lightgrey -> steelblue for non-zero values
+p = ggplot(heatmap_df, aes(x = model_B, y = model_A, fill = overlap)) +
+  geom_tile(color = "grey90", linewidth = 0.2) +
+  scale_fill_gradientn(
+    # Sharp step right above 0: white at 0, lightgrey just after, steelblue at 100
+    colours = c("white", "white", "lightgrey", "steelblue"),
+    values  = scales::rescale(c(0, 0.01, 0.02, 100), from = c(0, 100)),
+    limits  = c(0, 100),
+    name    = "Overlapping\nDMRs (%)",
+    na.value = "grey90"
+  ) +
+  scale_x_discrete(labels = axis_labels) +
+  scale_y_discrete(labels = axis_labels, limits = rev) +   # diagonal from top-left to bottom-right
+  # Nested strips: dataset (outer), then formula (inner), each written once
+  facet_grid(
+    dataset_A + formula_A ~ dataset_B + formula_B,
+    scales = "free", space = "free",
+    labeller = labeller(.rows = label_wrap_gen(22), .cols = label_wrap_gen(22))
+  ) +
+  coord_equal() +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 11),
+    axis.text.y = element_text(size = 11),
+    axis.title  = element_blank(),
+    panel.grid  = element_blank(),
+    panel.spacing = unit(0.15, "lines"),
+    strip.text.x = element_text(angle = 90, hjust = 0, size = 11, face = "bold"),
+    strip.text.y = element_text(angle = 0, hjust = 0, size = 11, face = "bold"),
+    legend.position = "right"
+  )
+print(p)
+ggsave("dmr_overlap_heatmap.pdf", plot = p, width = 18, height = 16)
+```
+
+# Common DMRs between `mcc_sa` and `chip_sa` for phenotypes
+
+```{r common_dde, results="verbatim"}
+library(GenomicRanges)
+for (pheno in c("age", "BMI", "smoking", "DDE" )) {
+  print(paste0("##########", "######", "#################"))
+  print(paste0("######### ",   pheno,  " ################"))
+  print(paste0("##########", "######", "#################"))
+  # pheno = "DDE"   # matches hiloDDE and log2DDEugg44 when they are the variable of interest
+  # Variable of interest = first term of the formula (e.g. "age+BMI+log2DDEugg44" -> "age")
+  # formula_only[ord] is aligned with models (same ordering index)
+  first_term = sub("\\+.*$", "", formula_only[ord])
+
+  # Select models where the variable of interest is DDE (all formulas, all thresholds)
+  is_pheno = grepl(pheno, first_term)
+  print(data.frame(model = models[is_pheno], variable = first_term[is_pheno], row.names = NULL))
+
+  sel_mcc  = models[dataset_of[models] == "mcc_sa"  & is_pheno]
+  sel_chip = models[dataset_of[models] == "chip_sa" & is_pheno]
+  print(sel_mcc)
+  print(sel_chip)
+
+  # Stack all DMRs of a dataset in one GRanges, keeping the model of origin
+  # (BED start is 0-based, IRanges is 1-based)
+  to_gr = function(sel) {
+    l = lapply(sel, function(m) {
+      d = dmrs[[m]]
+      if (nrow(d) == 0) {return(NULL)}
+      GRanges(d[[1]], IRanges(d[[2]] + 1, d[[3]]), model = m)
+    })
+    do.call(c, Filter(Negate(is.null), l))
+  }
+  gr_mcc  = to_gr(sel_mcc)
+  gr_chip = to_gr(sel_chip)
+
+  # Non-redundant DMRs of each dataset (all models and thresholds merged)
+  reg_mcc  = GenomicRanges::reduce(gr_mcc)
+  reg_chip = GenomicRanges::reduce(gr_chip)
+  length(reg_mcc)
+  length(reg_chip)
+
+  # Common regions = overlapping segments between the two datasets
+  common = GenomicRanges::intersect(reg_mcc, reg_chip)
+  length(common)
+
+  # Models supporting each common region, in each dataset
+  models_in = function(common, gr) {
+    ov = GenomicRanges::findOverlaps(common, gr, ignore.strand = TRUE)
+    l = split(gr$model[subjectHits(ov)], factor(queryHits(ov), levels = seq_along(common)))
+    list(
+      n   = sapply(l, function(x) length(unique(x))),
+      lst = sapply(l, function(x) paste(unique(x), collapse = ";"))
+    )
+  }
+  m_mcc  = models_in(common, gr_mcc)
+  m_chip = models_in(common, gr_chip)
+
+  common_df = data.frame(
+    chrom       = as.character(seqnames(common)),
+    start       = start(common) - 1,    # back to BED 0-based
+    end         = end(common),
+    width       = width(common),
+    n_models_mcc  = m_mcc$n,
+    n_models_chip = m_chip$n,
+    models_mcc  = m_mcc$lst,
+    models_chip = m_chip$lst,
+    row.names = NULL
+  )
+  print(common_df[, 1:6], row.names = FALSE)
+
+  write.csv(common_df, paste0("dmr_common_", pheno, ".csv"), row.names = FALSE)
+  write.table(common_df[, 1:3], paste0("dmr_common_", pheno, ".bed"),
+    sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
+}
+```
+
+
+# Stacking
+
+```{r stacking, results="verbatim"}
+library(GenomicRanges)
+
+window = 200000   # merge segments separated by at most 200 kb
+
+# Variable of interest of each model = first term of the formula
+variable_of = setNames(sub("\\+.*$", "", formula_only[ord]), models)
+
+# Stack the DMRs of all models, keeping their origin
+# (BED start is 0-based, IRanges is 1-based)
+l = lapply(models, function(m) {
+  d = dmrs[[m]]
+  if (nrow(d) == 0) {return(NULL)}
+  GRanges(d[[1]], IRanges(d[[2]] + 1, d[[3]]),
+    model = m, dataset = dataset_of[[m]], variable = variable_of[[m]])
+})
+gr_all = do.call(c, Filter(Negate(is.null), l))
+length(gr_all)
+
+# Vertical aggregation: overlapping DMRs are stacked into one segment
+segments = GenomicRanges::reduce(gr_all, ignore.strand = TRUE)
+
+# Horizontal aggregation: segments closer than the window are merged into one locus
+loci = GenomicRanges::reduce(gr_all, min.gapwidth = window + 1, ignore.strand = TRUE)
+length(segments)
+length(loci)
+
+# Each DMR belongs to exactly one locus
+ov = GenomicRanges::findOverlaps(gr_all, loci, ignore.strand = TRUE)
+qi = queryHits(ov)
+f  = factor(subjectHits(ov), levels = seq_along(loci))
+
+n_uniq = function(x) {vapply(split(x, f), function(v) length(unique(v)), integer(1))}
+pasted = function(x) {vapply(split(x, f), function(v) paste(sort(unique(v)), collapse = ";"), character(1))}
+
+# Number of stacked segments inside each locus
+ov_seg = GenomicRanges::findOverlaps(segments, loci, ignore.strand = TRUE)
+
+loci_df = data.frame(
+  chrom       = as.character(seqnames(loci)),
+  start       = start(loci) - 1,                       # back to BED 0-based
+  end         = end(loci),
+  width       = width(loci),
+  n_dmr       = as.integer(table(f)),                  # total DMRs falling in the locus
+  n_models    = n_uniq(gr_all$model[qi]),              # score: models supporting the locus
+  n_variables = n_uniq(gr_all$variable[qi]),           # distinct variables of interest
+  n_datasets  = n_uniq(gr_all$dataset[qi]),
+  n_segments  = tabulate(subjectHits(ov_seg), nbins = length(loci)),
+  datasets    = pasted(gr_all$dataset[qi]),
+  variables   = pasted(gr_all$variable[qi]),
+  row.names = NULL
+)
+loci_df$frac_models = round(loci_df$n_models / length(models), 3)
+loci_df = loci_df[order(-loci_df$n_models, -loci_df$n_dmr), ]
+
+rownames(loci_df) = paste0(loci_df[,1], ":", loci_df[,2], "-", loci_df[,3])
+print(head(loci_df, 20), row.names = FALSE)
+table(loci_df$n_models)
+summary(loci_df$width)
+
+write.csv(loci_df, "dmr_loci_200kb.csv", row.names = FALSE)
+
+# BED: score = number of models supporting the locus (BED score is capped at 1000)
+bed = data.frame(
+  loci_df$chrom, loci_df$start, loci_df$end,
+  name   = paste0(loci_df$chrom, ":", loci_df$start + 1, "-", loci_df$end),
+  score  = loci_df$n_models,
+  strand = "."
+)
+bed = bed[order(bed[,1], bed[,2]), ]
+write.table(bed, "dmr_loci_200kb.bed", sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
+
+
+
+library(GenomicRanges)
+
+# Each model counts once per position: reduce DMRs within each model
+grl = GenomicRanges::reduce(split(gr_all, gr_all$model), ignore.strand = TRUE)
+
+# Elementary pieces = positions covered by the same set of DMRs; map each piece to its locus
+pieces = GenomicRanges::disjoin(gr_all, ignore.strand = TRUE)
+ov_p = GenomicRanges::findOverlaps(pieces, loci, ignore.strand = TRUE)
+stopifnot(!anyDuplicated(queryHits(ov_p)))
+loc_of_piece = subjectHits(ov_p)[match(seq_along(pieces), queryHits(ov_p))]
+
+# Groups = dataset | variable of interest
+grp_of_model = setNames(paste(dataset_of[models], variable_of[models], sep = " | "), models)
+groups  = unique(grp_of_model)
+grp_var = sub("^.* \\| ", "", groups)
+
+# core[locus, group] = max over positions of (fraction of the group's models covering that position)
+core = sapply(groups, function(g) {
+  sel = intersect(names(grp_of_model)[grp_of_model == g], names(grl))
+  if (length(sel) == 0) {return(rep(0, length(loci)))}
+  depth = GenomicRanges::countOverlaps(pieces, unlist(grl[sel], use.names = FALSE), ignore.strand = TRUE)
+  n_g = sum(grp_of_model == g)
+  vapply(split(depth / n_g, factor(loc_of_piece, levels = seq_along(loci))), max, numeric(1))
+})
+
+best_i    = apply(core, 1, which.max)
+core_best = core[cbind(seq_len(nrow(core)), best_i)]
+best_grp  = groups[best_i]
+best_var  = grp_var[best_i]
+
+# Specificity: best score of the groups of another variable
+other_max = sapply(seq_len(nrow(core)), function(i) max(0, core[i, grp_var != best_var[i]]))
+# Replication: number of datasets where the same variable also hits the locus
+n_rep = sapply(seq_len(nrow(core)), function(i) sum(core[i, grp_var == best_var[i]] > 0))
+
+rank_df = data.frame(
+  key       = paste0(as.character(seqnames(loci)), ":", start(loci) - 1, "-", end(loci)),
+  best_grp  = best_grp,
+  core_best = round(core_best, 2),
+  other_max = round(other_max, 2),
+  spec      = round(core_best - other_max, 2),
+  n_rep     = n_rep,
+  stringsAsFactors = FALSE
+)
+rank_df$score = round(rank_df$core_best * rank_df$spec, 3)
+
+# Merge with the previous locus table
+loci_df$key = paste0(loci_df$chrom, ":", loci_df$start, "-", loci_df$end)
+loci_df2 = merge(loci_df, rank_df, by = "key")
+loci_df2$dmr_per_model = round(loci_df2$n_dmr / loci_df2$n_models, 1)
+loci_df2 = loci_df2[order(-loci_df2$score, -loci_df2$n_rep, -loci_df2$dmr_per_model), ]
+
+# Where is the known true positive now?
+print(match("chr19:42766567-43258806", loci_df2$key))
+
+print(head(loci_df2[, c("key", "best_grp", "n_dmr", "dmr_per_model", "n_models")], 40), row.names = FALSE)
+write.csv(loci_df2, "dmr_loci_200kb_ranked.csv", row.names = FALSE)
+
+```
+
+# Merge result tables in a single Excel workbook
+
+Optional step (`EXPORT_XLSX = TRUE`): one sheet per model, plus an `INDEX` sheet linking sheet names to the original files.
+
+```{r export_xlsx, eval=EXPORT_XLSX, results="verbatim"}
+library(readxl)
+library(openxlsx)
+
+files_xlsx = list(
+  mcc  = list.files(file.path(base_dir, "mcc_sa"),
+                    pattern = "^global_results_peaks5_.*\\.xlsx$", full.names = TRUE),
+  chip = list.files(file.path(base_dir, "chip_sa"),
+                    pattern = "^dmrcombp_peaks5_deseq2_.*\\.xlsx$", full.names = TRUE)
+)
+
+wb = createWorkbook()
+index = data.frame(sheet = character(), dataset = character(), filename = character())
+
+i = 0
+for (prefix in names(files_xlsx)) {
+  for (f in files_xlsx[[prefix]]) {
+    i = i + 1
+
+    # Extract the model formula from the filename
+    model = basename(f)
+    model = sub("\\.xlsx$", "", model)
+    model = sub("^global_results_peaks5_~", "", model)
+    model = sub("^dmrcombp_peaks5_deseq2_~", "", model)
+    model = sub("_0\\.05$", "", model)
+
+    # Excel sheet names are limited to 31 characters
+    sheet = paste0(prefix, "_", sprintf("%02d", i), "_", substr(model, 1, 20))
+    message("Importing: ", basename(f), " -> ", sheet)
+
+    df = read_excel(f)
+    addWorksheet(wb, sheet)
+    writeData(wb, sheet, df, withFilter = TRUE)
+    freezePane(wb, sheet, firstRow = TRUE)
+
+    index = rbind(index, data.frame(
+      sheet    = sheet,
+      dataset  = basename(dirname(f)),
+      filename = basename(f)
+    ))
+  }
+}
+
+addWorksheet(wb, "INDEX")
+writeData(wb, "INDEX", index, withFilter = TRUE)
+setColWidths(wb, "INDEX", cols = 1:3, widths = "auto")
+
+output = file.path(base_dir, "all_DMR_results.xlsx")
+saveWorkbook(wb, output, overwrite = TRUE)
+message("Created: ", output, " (", i, " files imported)")
+```
+
+
+# Session Information
+
+```{r results="verbatim"}
+sessionInfo()
+```

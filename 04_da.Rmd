@@ -35,7 +35,7 @@ if (!exists("model_func_name")) model_func_name = "dss"         ;
 if (!exists("model_formula"))   model_formula = "~age"                     ;
 
 prefix3 = paste0(gse, "_", model_func_name, "_", model_formula)
-bed_ewas_filename = paste0("ewas4combp_", prefix3, ".bed")
+bed_ewas_filename = paste0("ewas4combp_", prefix3, ".bed.gz")
 ```
 
 
@@ -207,7 +207,7 @@ fit = DSS::DMLfit.multiFactor(tmpbs, design=bsseq::pData(tmpbs), formula=formula
   # write ewas res for combp
   bed[,1] = as.character(bed[,1])
   bed = bed[order(bed[,1], bed[,2]),]
-  write.table(bed, file=bed_ewas_filename , sep="\t", quote=FALSE, row.names=FALSE, col.names=TRUE)
+  write.table(bed, file=gzfile(bed_ewas_filename) , sep="\t", quote=FALSE, row.names=FALSE, col.names=TRUE)
   # bed_on_disk = read.table(bed_ewas_filename, sep="\t", header=TRUE)
 
 
