@@ -16,7 +16,7 @@ output:
 
 ```{r}
 # features
-if (!exists("prefix"))             prefix = "epic"  ;
+if (!exists("prefix"))             prefix = "bsseq"  ;
 prefix2 = "combp"
 ```
 
@@ -33,15 +33,15 @@ prefix2 = "combp"
 
 
 ```{r inputs}
-if (!exists("gse"))             gse = "AlphaSperm"  ;
-if (!exists("model_func_name")) model_func_name = "minfi"         ;
+if (!exists("gse"))             gse = "EGAD00001005795"  ;
+if (!exists("model_func_name")) model_func_name = "dss"         ;
 if (!exists("model_formula"))   model_formula = "~age"                     ;
 if (!exists("pval_thresh"))     pval_thresh = "1e-20"                     ;
 prefix3 = paste0(model_func_name, "_", model_formula, "_", pval_thresh)
 pheno_key = strsplit(model_formula, "~|\\+")[[1]][2]
 
 # # 
-bed_ewas_filename = paste0("ewas4combp_", paste0(gse, "_", model_func_name, "_", model_formula), ".bed")
+bed_ewas_filename = paste0("ewas4combp_", paste0(gse, "_", model_func_name, "_", model_formula), ".bed.gz")
 # # rds_ewas_filename = paste0("ewas_", prefix, ".rds")
 # prefix = paste0(gse, "_", model_func_name, "_", model_formula, "_", pval_thresh)
 study_filename = paste0("datashare/", gse, "/study_preproc_", gse, ".rds")
@@ -61,7 +61,7 @@ EWAS results were obtained from `04_da_custom.Rmd` execution.
 s = epimedtools::create_study()
 s$exp_grp = e
 s$data    = readRDS(paste0("datashare/", gse, "/beta_matrix.rds"))
-s$platform =  read.table(bed_ewas_filename, comment.char="@", header=TRUE)
+s$platform =  read.table(gzfile(bed_ewas_filename), comment.char="@", header=TRUE)
 rownames(s$platform) = s$platform[,4]
 s$data    = s$data[rownames(s$platform), ]
 ewas_orig = s$platform[,c("l2fc", "lpv")]
@@ -104,7 +104,7 @@ if (file.exists(manhattan_file)) {
 
 ```{r combp_outputs}
 # recuparation du fichier dmrbycombp1000_SGCE.fdr.bed après comb-p
-ewas = read.table(bed_ewas_filename, header=TRUE)
+ewas = read.table(gzfile(bed_ewas_filename), header=TRUE)
 combp_res_probes = read.table(gzfile(paste0("dmrcombp_", prefix, "_", prefix3, ".fdr.bed.gz")), comment="@", header=TRUE)
 combp_res_region_filename = paste0("dmrcombp_", prefix, "_", prefix3, ".regions-t.bed")
 if (file.exists(combp_res_region_filename)) {  

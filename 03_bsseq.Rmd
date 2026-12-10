@@ -93,12 +93,13 @@ bs = readRDS("bs.rds")
 ## Fingerprint (CpG coverage)
 
 ```{r fingerprint, eval=TRUE}
-cov = bsseq::getCoverage(bs)
+mgetCoverage = memoise::memoise(bsseq::getCoverage)
+cov = mgetCoverage(bs)
 data = as.matrix(t(cov))
 # Compute cumulative signal fractions for each row
 cs = t(apply(data, 1, function(x) cumsum(sort(x)) / sum(x)))
 
-fois = factoi[sapply(factoi, function(fa) {class(e[[fa]])})=="factor"]
+fois = NULL #factoi[sapply(factoi, function(fa) {class(e[[fa]])})=="factor"]
 for (foi in c("null", fois)) {
   layout(1, respect=TRUE)
   col = as.numeric(e[,foi])
@@ -123,8 +124,8 @@ rownames(beta) = paste0(seqnames(bs), ":", start(bs))
 sum(is.na(beta))
 
 # Extract methylation M-values (logit(beta))
-M   = bsseq::getCoverage(bs, type = "M")
-Cov = bsseq::getCoverage(bs, type = "Cov")
+M   = mgetCoverage(bs, type = "M")
+Cov = mgetCoverage(bs, type = "Cov")
 U   = Cov - M
 # Pseudo-count alpha (commonly 0.5 or 1)
 alpha = 1
@@ -156,11 +157,11 @@ stopifnot(!anyNA(row_means_mval))      # a NaN here would mean a site with no va
 
 dim(beta)
 head(beta)
-saveRDS(beta, paste0("datashare/", gse, "/beta_matrix.rds"))
+# saveRDS(beta, paste0("datashare/", gse, "/beta_matrix.rds"))
 
 dim(mval)
 head(mval)
-saveRDS(mval, paste0("datashare/", gse, "/mval_matrix.rds"))
+# saveRDS(mval, paste0("datashare/", gse, "/mval_matrix.rds"))
 
 meth = list(
   mval = mval,
@@ -169,7 +170,7 @@ meth = list(
 
 ```
 
-```{r pca, results="verbatim"}
+```{r pca2, results="verbatim"}
 for (k in names(meth)) {
   print(k)
   data = as.matrix(t(meth[[k]]))
@@ -223,7 +224,7 @@ for (k in names(meth)) {
 
 
 
-```{r}
+```{r hist}
 meanbeta = apply(as.matrix(beta), 1, mean)
 
 layout(matrix(1:2, 1), respect=TRUE)
@@ -312,7 +313,7 @@ for (k in names(meth)) {
   ### LF with lfmm
   # Center each site: lfmm has no intercept and tot must be a centered variance
   Y = scale(data, center = TRUE, scale = FALSE)
-  X = X_robust[rownames(Y),]
+  X = X_robust[rownames(Y), ]
   stopifnot(!anyNA(X), !anyNA(Y))
 
   lfmm_fit = lfmm::lfmm_ridge(Y = Y, X = X, K = 10, lambda = 1e-5)
@@ -342,7 +343,7 @@ for (k in names(meth)) {
 
 
 
-```{r results="verbatim"}
+```{r pca, results="verbatim"}
 for (prfx in c("pcs", "lfs")) {
   print(prfx)
   for (k in names(meth)) {
