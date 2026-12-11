@@ -92,6 +92,15 @@ cmd = "/home/chuffarf/opt/combined-pvalues/cpv/comb-p"
 arg = paste0("pipeline --step 100 -c 5 --seed ", pval_thresh, " --dist 1000 -p dmrcombp_", prefix,"_", prefix3, " --region-filter-p 0.05 --region-filter-n 3 ", bed_ewas_filename)
 print(paste(cmd, arg))
 system2(cmd, arg)
+
+# comb-p n'ecrit pas de .regions-t.bed quand il ne trouve aucune region (cas frequent sur les modeles
+#   permutes log2DDEugg44rnd<i>). On ecrit alors le fichier vide, avec son entete : la sortie existe pour
+#   snakemake et la suite du Rmd voit nrow(results) == 0.
+regions_t_filename = paste0("dmrcombp_", prefix, "_", prefix3, ".regions-t.bed")
+if (!file.exists(regions_t_filename)) {
+  cat("#chrom\tstart\tend\tmin_p\tn_probes\tz_p\tz_sidak_p\n", file=regions_t_filename)
+  print(paste0("comb-p found no region: empty ", regions_t_filename, " written."))
+}
 ```
 
 ```{r echo=FALSE, out.width="100%", results="asis"}

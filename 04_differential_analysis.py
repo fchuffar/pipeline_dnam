@@ -26,10 +26,11 @@ if len(prefixes) != 1:
 prefix0 = prefixes[0]   # the only prefix: written into the names of rule da, whose ewas bed carries no wildcard prefix
                         # (snakemake requires all the outputs of a rule to share the same wildcards)
 
-# the permuted models (a term log2DDEugg44rnd<i>, built by exp_grp.R) stop after da: they are there for the null
-#   distribution of the per-CpG statistics, not for DER. comb-p on a permutation would mostly find no region at all,
-#   and then writes no .regions-t.bed, which would fail rule combp.
-models_combp = [model for model in models if "rnd" not in model]
+# the permuted models (models_rnd of 04_differential_analysis_sa.py, built by exp_grp.R) stop after da: they are
+#   there for the null distribution of the per-CpG statistics, not for DER. Listed by name rather than matched on a
+#   substring, because the permuted term is named after the permuted variable (log2DDEugg44rnd<i>, age<i>, ...).
+models_rnd   = models_rnd if "models_rnd" in dir() else []
+models_combp = [model for model in models if model not in models_rnd]
 
 ewas = ["ewas4combp_"+gse+"_"+model_func_name+"_~"+model+".bed.gz"                                 for model in models for model_func_name in model_func_names]
 das  = ["04_da_"+gse+"_"+prefix+"_"+model_func_name+"_~"+model+".html"                          for prefix in prefixes for model in models for model_func_name in model_func_names]
@@ -100,7 +101,7 @@ rule bsseq:
       bs   = "bs.rds",
       beta = "datashare/"+gse+"/beta_matrix.rds",
       mval = "datashare/"+gse+"/mval_matrix.rds",
-    threads: 8   # single threaded (SerialParam); 8 cpus for the memory of the CpG x samples matrix (--mem-per-cpu=3G)
+    threads: 32   # single threaded (SerialParam); 8 cpus for the memory of the CpG x samples matrix (--mem-per-cpu=3G)
     shell: env + render("03_bsseq.Rmd", 'gse = "'+gse+'"; prefix = "'+prefixes[0]+'"; COUNT = '+count+';', "{output.html}")
 
 
