@@ -208,11 +208,12 @@ stopifnot(!anyNA(row_means_mval))      # a NaN here would mean a site with no va
 
 dim(beta)
 head(beta)
-# saveRDS(beta, paste0("datashare/", gse, "/beta_matrix.rds"))
+dir.create(paste0("datashare/", gse), recursive=TRUE, showWarnings=FALSE)
+saveRDS(beta, paste0("datashare/", gse, "/beta_matrix.rds"))   # consomme par 04_combp.Rmd (s$data)
 
 dim(mval)
 head(mval)
-# saveRDS(mval, paste0("datashare/", gse, "/mval_matrix.rds"))
+saveRDS(mval, paste0("datashare/", gse, "/mval_matrix.rds"))
 
 meth = list(
   mval = mval,
