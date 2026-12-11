@@ -317,8 +317,7 @@ hist(log10(d),
 
 # Latent Factors
 
-```{r latent factor, results="verbatim", eval=TRUE}
-
+```{r latent factor, results="verbatim", eval=FALSE}
 # Build a numeric covariate matrix from factoi:
 # numeric columns are kept, 2-level factors/characters are coded 0/1,
 # everything else (NA, >2 levels, constant) is skipped
@@ -395,7 +394,7 @@ for (k in names(meth)) {
 
 
 
-```{r pca, results="verbatim"}
+```{r pca, results="verbatim", eval=FALSE}
 for (prfx in c("pcs", "lfs")) {
   print(prfx)
   for (k in names(meth)) {

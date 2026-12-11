@@ -94,8 +94,13 @@ print(paste(cmd, arg))
 system2(cmd, arg)
 
 # comb-p n'ecrit pas de .regions-t.bed quand il ne trouve aucune region (cas frequent sur les modeles
+<<<<<<< HEAD
 #   permutes). On ecrit alors le fichier vide, avec son entete : la sortie existe pour snakemake et la
 #   suite du Rmd voit nrow(results) == 0.
+=======
+#   permutes log2DDEugg44rnd<i>). On ecrit alors le fichier vide, avec son entete : la sortie existe pour
+#   snakemake et la suite du Rmd voit nrow(results) == 0.
+>>>>>>> e5ef871332f161ecd2f19d1a2ef8a671e0b48e9a
 regions_t_filename = paste0("dmrcombp_", prefix, "_", prefix3, ".regions-t.bed")
 if (!file.exists(regions_t_filename)) {
   cat("#chrom\tstart\tend\tmin_p\tn_probes\tz_p\tz_sidak_p\n", file=regions_t_filename)
