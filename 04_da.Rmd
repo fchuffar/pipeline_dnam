@@ -46,6 +46,8 @@ bed_ewas_filename = paste0("ewas4combp_", prefix3, ".bed.gz")
 
 ```{r raw_counts, fig.height=3}
 bs = readRDS("bs.rds")
+# covariates added to exp_grp.R after bs.rds was built (e.g. run): copy them from e
+for (v in setdiff(colnames(e), colnames(bsseq::pData(bs)))) bsseq::pData(bs)[[v]] = e[colnames(bs), v]
 
 # raw_counts_summary = read.table(paste0(prefix, "_count.txt.summary"), header=TRUE, row.names=1)
 # colnames(raw_counts_summary) = sub(paste0(".*", gse, "\\.([^.]+)_end\\.to\\.end.*"), "\\1", colnames(raw_counts_summary))
@@ -78,35 +80,30 @@ bs = readRDS("bs.rds")
 ```
 
 
-## Filtering features
-
-```{r density, results="verbatim"}
-# layout(matrix(1:2, 1), respect=TRUE)
-# plot(density(log2(raw_counts)+1))
-# # raw_counts = raw_counts[!apply(raw_counts<2048, 1, all),]
-# raw_counts = raw_counts[!apply(raw_counts<32, 1, all),]
-# plot(density(log2(raw_counts)+1))
-# dim(raw_counts)
-```
-
-
 
 # Volcano plots
 
 
 ```{r volcano, results="verbatim"}
-if (!all(e$gsm %in% rownames(bsseq::pData(bs)))) {stop("problem gsm vs. rownames(bsseq::pData(bs))")}
-# countData = raw_counts[,e$gsm]
-# colnames(countData) = rownames(e)
-# colData = e[colnames(countData),]
-# # Vérifie que les noms de colonnes correspondent
-# if (!all(colnames(countData) == rownames(colData))) {stop("probleme data vs. e")}
-
 k = strsplit(model_formula, "~|\\+")[[1]][2]
-  print(k)
+print(k)
 
-  tmpbs = bs[, !is.na(bsseq::pData(bs)[[k]])]
-  fit = DSS::DMLfit.multiFactor(tmpbs, design=bsseq::pData(tmpbs), formula=formula(model_formula))
+# Extract every variable used in the formula
+vars = all.vars(formula(model_formula))
+
+# Keep only samples with complete data for all of them
+pd = bsseq::pData(bs)
+keep = complete.cases(pd[, vars, drop = FALSE])
+cat("samples kept:", sum(keep), "/", nrow(pd), "\n")
+cat("NA per variable:\n"); print(colSums(is.na(pd[, vars, drop = FALSE])))
+
+tmpbs = bs[, keep]
+
+# Sanity check: design rows must match the number of samples
+X = model.matrix(formula(model_formula), data = bsseq::pData(tmpbs))
+stopifnot(nrow(X) == ncol(tmpbs))
+
+fit = DSS::DMLfit.multiFactor(tmpbs, design=bsseq::pData(tmpbs), formula=formula(model_formula))
   # saveRDS(fit, "fit.rds")
   # fit = readRDS("fit.rds")
   res = DSS::DMLtest.multiFactor(fit, coef=colnames(fit$X)[2])

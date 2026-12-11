@@ -70,28 +70,48 @@ snakemake -k -s wf_rrbs.py --jobs 50 --core 32 --cluster-cancel "scancel" --clus
 
 
 COMPUTEFRAGESIZE=TRUE; rmarkdown::render("02_fraglen.Rmd")
-COUNT=TRUE; prefix = 'peaks5'; rmarkdown::render("02_fraglen.Rmd")
+COUNT=TRUE; prefix = 'peaks5'; rmarkdown::render("03_bsseq.Rmd")
 
 
 
 
-for MODELFORMULA in age BMI smoking log2DDEugg44 age+BMI+smoking+log2DDEugg44 BMI+age+smoking+log2DDEugg44 smoking+age+BMI+log2DDEugg44 log2DDEugg44+age+BMI+smoking
-# for MODELFORMULA in hiloDEE hiloDDE+age+BMI+smoking
-# for MODELFORMULA in smoking
-do 
+# for MODELFORMULA in age testo BMI smoking fertility FSH HDL age+testo+BMI+smoking+fertility+FSH+HDL
+for MODELFORMULA in age age+testo+BMI+smoking+fertility+FSH+HDL
+# for MODELFORMULA in testo BMI smoking fertility FSH HDL testo+age+BMI+smoking+fertility+FSH+HDL BMI+age+testo+smoking+fertility+FSH+HDL smoking+age+testo+BMI+fertility+FSH+HDL fertility+age+testo+BMI+smoking+FSH+HDL FSH+age+testo+BMI+smoking+fertility+HDL HDL+age+testo+BMI+smoking+fertility+FSH
+do
+  echo %%%%%%%%%%%% ${MODELFORMULA} %%%%%%%%%%%%
   echo " 
     model_formula='~${MODELFORMULA}'; 
-    prefix = 'peaks5'; 
-    gse='mcc_sa'; 
+    prefix = 'bsseq'; 
+    gse='EGAD00001005795'; 
     model_func_name='dss'; 
-    pval_thresh="0.05";
-    rmarkdown::render ('04_da_custom.Rmd', 
-      output_file=paste0('04_da_custom_',    gse, '_', prefix, '_', model_func_name, '_', model_formula, '.html')) ; 
-    rmarkdown::render ('04_combp_custom.Rmd', 
-      output_file=paste0('04_combp_custom_', gse, '_', prefix, '_', model_func_name, '_', model_formula, '_', pval_thresh, '.html')) ; 
+    output_file = paste0('04_da_', gse, '_', prefix, '_', model_func_name, '_', model_formula, '.html');
+    if (file.exists(output_file)) {
+      message('File already exists: ', output_file);
+    } else {
+      rmarkdown::render('04_da.Rmd', output_file=output_file);
+    }
   "   | Rscript -
+  # for PVAL_THRESH in 1e-20 1e-15 1e-10 1e-5 1e-3 1e-2
+  for PVAL_THRESH in 1e-20 1e-15 1e-10 1e-5
+  do 
+    echo %%%%%%%%%%%% ${PVAL_THRESH} %%%%%%%%%%%%
+    echo " 
+      pval_thresh='${PVAL_THRESH}';
+      model_formula='~${MODELFORMULA}'; 
+      prefix = 'bsseq'; 
+      gse='EGAD00001005795'; 
+      model_func_name='dss'; 
+      slk_file = paste0('dmrcombp_', prefix, '_', model_func_name, '_', model_formula, '_', pval_thresh, '.slk.bed.gz')
+      output_file = paste0('04_combp_', gse, '_', prefix, '_', model_func_name, '_', model_formula, '_', pval_thresh, '.html')
+      if (file.exists(slk_file)) {
+        message('File already exists: ', slk_file);
+      } else {
+        rmarkdown::render ('04_combp.Rmd', output_file=output_file) ; 
+      }
+    "  | Rscript -
+  done
 done
-
 
 
 
