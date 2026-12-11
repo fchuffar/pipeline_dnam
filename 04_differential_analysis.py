@@ -124,6 +124,7 @@ rule combp:
     input:
       rmd  = "04_combp.Rmd",
       ewas = "ewas4combp_"+gse+"_{model_func_name}_~{formula}.bed.gz",
+      beta = "datashare/"+gse+"/beta_matrix.rds",   # s$data of 04_combp.Rmd (methylation profile of the regions)
     output:
       html    = "04_combp_"+gse+"_{prefix}_{model_func_name}_~{formula}_{thresh}.html",
       regions = "dmrcombp_{prefix}_{model_func_name}_~{formula}_{thresh}.regions-t.bed",
