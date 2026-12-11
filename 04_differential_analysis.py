@@ -100,7 +100,7 @@ rule bsseq:
       bs   = "bs.rds",
       beta = "datashare/"+gse+"/beta_matrix.rds",
       mval = "datashare/"+gse+"/mval_matrix.rds",
-    threads: 8   # single threaded (SerialParam); 8 cpus for the memory of the CpG x samples matrix (--mem-per-cpu=3G)
+    threads: 32   # single threaded (SerialParam); 8 cpus for the memory of the CpG x samples matrix (--mem-per-cpu=3G)
     shell: env + render("03_bsseq.Rmd", 'gse = "'+gse+'"; prefix = "'+prefixes[0]+'"; COUNT = '+count+';', "{output.html}")
 
 
